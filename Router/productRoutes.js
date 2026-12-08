@@ -1,6 +1,5 @@
 const express = require("express");
 const router = express.Router();
-const { ClerkExpressRequireAuth } = require("@clerk/clerk-sdk-node");
 
 const {
   createProduct,
@@ -12,13 +11,15 @@ const {
 } = require("../controllers/productController");
 const upload = require("../middleware/multer");
 const isAdmin = require("../middleware/auth");
+
 // Public
 router.get("/", getAllProducts);
+router.get("/admin/products", isAdmin, getAllProductsAdmin);
 router.get("/:id", getProductById);
 
-// Protected (Add admin middleware later)
-router.post("/", ClerkExpressRequireAuth(),upload.array("images"), createProduct);
-router.put("/:id", ClerkExpressRequireAuth(),upload.array("images"), updateProduct);
-router.delete("/:id", ClerkExpressRequireAuth(), deleteProduct);
-router.get("/admin/products", isAdmin, getAllProductsAdmin);
+// Admin protected
+router.post("/", isAdmin, upload.array("images"), createProduct);
+router.put("/:id", isAdmin, upload.array("images"), updateProduct);
+router.delete("/:id", isAdmin, deleteProduct);
+
 module.exports = router;

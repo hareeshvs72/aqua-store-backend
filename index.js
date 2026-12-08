@@ -1,17 +1,17 @@
 const express = require("express");
 const dotenv = require("dotenv");
 const { clerkMiddleware } = require("@clerk/express");
-dotenv.config();
+console.log("🚀 INDEX.JS IS RUNNING");
+const result = dotenv.config();
+console.log(result);
 const cors = require("cors");
+console.log("Loaded Stripe Key:", process.env.STRIPE_SECRET_KEY);
 
 const connectDB = require("./Database/dbConnection");
 const userRoutes = require("./Router/userRoutes");
 const productRoutes = require("./Router/productRoutes");
-const orderRoutes = require("./Router/orderRoutes");
 const CartRoutes = require("./Router/CartRoutes");
-const dashboardRoutes = require("./Router/dashboardRoutes");
-const contactRoutes = require("./Router/contactRoutes");
-
+const orderRouter = require("./Router/orderRoutes")
 connectDB();
 
 
@@ -34,17 +34,24 @@ app.use(express.json());
 // This fixes the "token-not-active-yet" (nbf) JWT rejection
 app.use(clerkMiddleware({ clockSkewInMs: 60000 }))
 
+
+app.use((req, res, next) => {
+  console.log(req.method, req.url);
+  next();
+});
+
 // Routes
 app.use("/api/users", userRoutes);
 app.use("/api/products", productRoutes);
-app.use("/api/orders", orderRoutes);
 app.use("/api/cart", CartRoutes);
-app.use("/api/dashboard", dashboardRoutes);
-app.use("/api/contact", contactRoutes);
+app.use("/api/orders", orderRouter)
 
 app.use((err, req, res, next) => {
+  if (err.name === "MulterError" || err.message === "Only image files are allowed") {
+    return res.status(400).json({ success: false, message: err.message });
+  }
   console.error("🔥 Clerk Error:", err);
-  res.status(401).json({ error: err.message });
+  res.status(err.status || 401).json({ error: err.message });
 });
 
 app.get("/", (req, res) => {

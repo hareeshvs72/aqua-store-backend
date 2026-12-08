@@ -1,40 +1,68 @@
+const fs = require("fs");
 const Product = require("../models/productModel");
-const cloudinary = require("../config/cloudinary")
-require("dotenv").config()
+const cloudinary = require("../config/cloudinary");
+require("dotenv").config();
+
+const cleanupFiles = async (files = []) => {
+  await Promise.all(
+    files.map((file) =>
+      file?.path ? fs.promises.unlink(file.path).catch(() => {}) : Promise.resolve()
+    )
+  );
+};
+
+const uploadFilesToCloudinary = async (files = []) => {
+  const imageUrls = [];
+  for (const file of files) {
+    const result = await cloudinary.uploader.upload(file.path, {
+      folder: "aqua_store_products",
+    });
+    imageUrls.push(result.secure_url);
+  }
+  return imageUrls;
+};
+
 // ----------------------------------------------------
 // 🔹 CREATE PRODUCT (Admin)
 // ----------------------------------------------------
 const createProduct = async (req, res) => {
   console.log("inside Create Product");
+  const files = req.files || [];
 
   try {
-
-    const imageUrls = [];
-
-    for (const file of req.files) {
-  console.log(file.path);
-  
-      const result = await cloudinary.uploader.upload(file.path, {
-        folder: "aqua_store_products"
+    if (files.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one product image is required",
       });
-    
-      imageUrls.push(result.secure_url);
-      console.log(result.secure_url);
-      
     }
 
-    const product = new Product({
-      ...req.body,
-      images: imageUrls
-    });
+    const imageUrls = await uploadFilesToCloudinary(files);
 
+    const productData = {
+      ...req.body,
+      price: Number(req.body.price),
+      stock: Number(req.body.stock),
+      isFeatured: req.body.isFeatured === true || req.body.isFeatured === "true",
+      images: imageUrls,
+    };
+
+    if (productData.category === "Accessories") {
+      delete productData.waterType;
+    }
+
+    const product = new Product(productData);
     await product.save();
 
     res.status(201).json(product);
-
   } catch (error) {
     console.log(error);
-    res.status(500).json(error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to create product",
+    });
+  } finally {
+    await cleanupFiles(files);
   }
 };
 
@@ -117,23 +145,65 @@ const getProductById = async (req, res) => {
 // ----------------------------------------------------
 const updateProduct = async (req, res) => {
   console.log("inside product update ");
-  const {id} = req.params
-  console.log((id));
-  console.log(req.body);
-  
-  try {
-    const product = await Product.findByIdAndUpdate(
-     id,
-      req.body,
-      { new: true, runValidators: true }
-    );
+  const { id } = req.params;
+  const files = req.files || [];
 
-    if (!product) {
+  try {
+    const existingProduct = await Product.findById(id);
+
+    if (!existingProduct) {
       return res.status(404).json({
         success: false,
-        message: "Product not found", 
+        message: "Product not found",
       });
     }
+
+    const { existingImages, ...restBody } = req.body;
+    const updateData = { ...restBody };
+
+    if (updateData.price !== undefined) updateData.price = Number(updateData.price);
+    if (updateData.stock !== undefined) updateData.stock = Number(updateData.stock);
+    if (updateData.isFeatured !== undefined) {
+      updateData.isFeatured =
+        updateData.isFeatured === true || updateData.isFeatured === "true";
+    }
+    if (updateData.category === "Accessories") {
+      delete updateData.waterType;
+    }
+
+    const uploadedUrls = files.length > 0 ? await uploadFilesToCloudinary(files) : [];
+
+    if (existingImages !== undefined || uploadedUrls.length > 0) {
+      let keptImages = existingProduct.images || [];
+
+      if (existingImages !== undefined) {
+        if (Array.isArray(existingImages)) {
+          keptImages = existingImages.filter(Boolean);
+        } else if (typeof existingImages === "string") {
+          try {
+            const parsed = JSON.parse(existingImages);
+            keptImages = Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+          } catch {
+            keptImages = existingImages ? [existingImages] : [];
+          }
+        }
+      }
+
+      const finalImages = [...keptImages, ...uploadedUrls];
+      if (finalImages.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "At least one product image is required",
+        });
+      }
+
+      updateData.images = finalImages;
+    }
+
+    const product = await Product.findByIdAndUpdate(id, updateData, {
+      new: true,
+      runValidators: true,
+    });
 
     res.status(200).json({
       success: true,
@@ -142,11 +212,13 @@ const updateProduct = async (req, res) => {
     });
   } catch (error) {
     console.log(error);
-    
+
     res.status(500).json({
       success: false,
       message: error.message,
     });
+  } finally {
+    await cleanupFiles(files);
   }
 };
 

@@ -3,9 +3,15 @@ const { getAuth } = require("@clerk/express");
 
 const isAdmin = async (req, res, next) => {
   try {
-      const auth = getAuth(req);
-        // console.log(auth);
-        const {userId} = auth
+    const auth = getAuth(req);
+    const { userId } = auth;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
 
     const user = await User.findOne({ clerkId :userId});
 // console.log(user);
